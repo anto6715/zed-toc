@@ -103,3 +103,60 @@ fn cli_reports_noop_when_toc_is_current() {
 
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn cli_check_fails_without_rewriting_outdated_files() {
+    let path = temp_file_path("outdated.md");
+    write_file(
+        &path,
+        "\
+# Title
+
+## Usage
+",
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_zed-toc"))
+        .arg("--check")
+        .arg(&path)
+        .output()
+        .expect("failed to run binary");
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("out of date"));
+
+    let current = fs::read_to_string(&path).expect("failed to read temp file");
+    assert!(!current.contains("<!-- toc:start -->"));
+
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn cli_check_succeeds_for_current_files() {
+    let path = temp_file_path("current.md");
+    write_file(
+        &path,
+        "\
+# Title
+
+## Usage
+",
+    );
+
+    let first = Command::new(env!("CARGO_BIN_EXE_zed-toc"))
+        .arg(&path)
+        .output()
+        .expect("failed to run first binary invocation");
+    assert!(first.status.success());
+
+    let second = Command::new(env!("CARGO_BIN_EXE_zed-toc"))
+        .arg("--check")
+        .arg(&path)
+        .output()
+        .expect("failed to run second binary invocation");
+
+    assert!(second.status.success());
+    assert!(String::from_utf8_lossy(&second.stdout).contains("already up to date"));
+
+    let _ = fs::remove_file(path);
+}

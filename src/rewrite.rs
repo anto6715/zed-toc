@@ -1,4 +1,7 @@
-use crate::toc::{TOC_END_MARKER, TOC_START_MARKER, extract_headings, render_toc_block};
+use crate::toc::{
+    TOC_END_MARKER, TOC_START_MARKER, extract_headings, render_toc_block_with_newline,
+};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, TagEnd};
 use std::fmt::{self, Display};
 use std::path::Path;
 
@@ -45,30 +48,65 @@ pub fn is_markdown_path(path: &Path) -> bool {
 
 pub fn update_markdown_toc(markdown: &str) -> Result<TocUpdate, UpdateError> {
     let managed_range = managed_block_range(markdown)?;
-    let toc_block = render_toc_block(&extract_headings(markdown));
+    let newline = detect_newline(markdown);
+    let toc_block = render_toc_block_with_newline(&extract_headings(markdown), newline);
     let content = if let Some((start, end)) = managed_range {
         replace_managed_block(markdown, start, end, &toc_block)
     } else {
-        insert_managed_block(markdown, &toc_block)
+        insert_managed_block(markdown, &toc_block, newline)
     };
 
     let changed = content != markdown;
     Ok(TocUpdate { content, changed })
 }
 
-fn managed_block_range(markdown: &str) -> Result<Option<(usize, usize)>, UpdateError> {
-    let starts = markdown.match_indices(TOC_START_MARKER).collect::<Vec<_>>();
-    let ends = markdown.match_indices(TOC_END_MARKER).collect::<Vec<_>>();
+pub(crate) fn managed_block_range(markdown: &str) -> Result<Option<(usize, usize)>, UpdateError> {
+    let mut starts = Vec::new();
+    let mut ends = Vec::new();
+    let mut fence = None;
+    let mut offset = 0;
+
+    for line in markdown.split_inclusive('\n') {
+        let body = line_body(line);
+
+        if let Some(fence_char) = fence {
+            if is_fence_delimiter(body, fence_char) {
+                fence = None;
+            }
+            offset += line.len();
+            continue;
+        }
+
+        if let Some(fence_char) = opening_fence(body) {
+            fence = Some(fence_char);
+            offset += line.len();
+            continue;
+        }
+
+        let Some(candidate) = strip_optional_indent(body) else {
+            offset += line.len();
+            continue;
+        };
+
+        let trimmed = candidate.trim();
+        if trimmed == TOC_START_MARKER {
+            starts.push(offset);
+        } else if trimmed == TOC_END_MARKER {
+            ends.push(offset + body.len());
+        }
+
+        offset += line.len();
+    }
 
     match (starts.len(), ends.len()) {
         (0, 0) => Ok(None),
         (1, 1) => {
-            let start = starts[0].0;
-            let end = ends[0].0;
+            let start = starts[0];
+            let end = ends[0];
             if start >= end {
                 return Err(UpdateError::UnbalancedTocMarkers);
             }
-            Ok(Some((start, end + TOC_END_MARKER.len())))
+            Ok(Some((start, end)))
         }
         (0, _) | (_, 0) => Err(UpdateError::UnbalancedTocMarkers),
         _ => Err(UpdateError::DuplicateTocMarkers),
@@ -83,7 +121,7 @@ fn replace_managed_block(markdown: &str, start: usize, end: usize, toc_block: &s
     updated
 }
 
-fn insert_managed_block(markdown: &str, toc_block: &str) -> String {
+fn insert_managed_block(markdown: &str, toc_block: &str, newline: &str) -> String {
     let insert_at = insertion_point(markdown);
     let before = &markdown[..insert_at];
     let after = &markdown[insert_at..];
@@ -92,25 +130,26 @@ fn insert_managed_block(markdown: &str, toc_block: &str) -> String {
     updated.push_str(before);
 
     if !before.is_empty() {
-        if before.ends_with("\n\n") || before.ends_with("\r\n\r\n") {
+        if ends_with_blank_line(before, newline) {
             // Already separated by a blank line.
         } else if before.ends_with('\n') {
-            updated.push('\n');
+            updated.push_str(newline);
         } else {
-            updated.push_str("\n\n");
+            updated.push_str(newline);
+            updated.push_str(newline);
         }
     }
 
     updated.push_str(toc_block);
 
     if after.is_empty() {
-        updated.push('\n');
+        updated.push_str(newline);
         return updated;
     }
 
-    updated.push('\n');
-    if !after.starts_with('\n') && !after.starts_with("\r\n") {
-        updated.push('\n');
+    updated.push_str(newline);
+    if !starts_with_newline(after) {
+        updated.push_str(newline);
     }
     updated.push_str(after);
     updated
@@ -119,6 +158,14 @@ fn insert_managed_block(markdown: &str, toc_block: &str) -> String {
 fn insertion_point(markdown: &str) -> usize {
     let after_front_matter = yaml_front_matter_end(markdown).unwrap_or(0);
     first_h1_end(markdown, after_front_matter).unwrap_or(after_front_matter)
+}
+
+fn detect_newline(markdown: &str) -> &'static str {
+    if markdown.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
 }
 
 fn yaml_front_matter_end(markdown: &str) -> Option<usize> {
@@ -143,57 +190,10 @@ fn yaml_front_matter_end(markdown: &str) -> Option<usize> {
 }
 
 fn first_h1_end(markdown: &str, start: usize) -> Option<usize> {
-    let mut offset = start;
-    let mut in_managed_block = false;
-    let mut fence = None;
-    let mut previous_nonblank = false;
-
-    for line in markdown[start..].split_inclusive('\n') {
-        let body = line_body(line);
-        let trimmed = body.trim();
-
-        if in_managed_block {
-            if trimmed == TOC_END_MARKER {
-                in_managed_block = false;
-            }
-            previous_nonblank = false;
-            offset += line.len();
-            continue;
+    for (event, range) in Parser::new_ext(&markdown[start..], Options::all()).into_offset_iter() {
+        if matches!(event, Event::End(TagEnd::Heading(HeadingLevel::H1))) {
+            return Some(skip_blank_lines(markdown, start + range.end));
         }
-
-        if trimmed == TOC_START_MARKER {
-            in_managed_block = true;
-            previous_nonblank = false;
-            offset += line.len();
-            continue;
-        }
-
-        if let Some(fence_char) = fence {
-            if is_fence_delimiter(trimmed, fence_char) {
-                fence = None;
-            }
-            previous_nonblank = false;
-            offset += line.len();
-            continue;
-        }
-
-        if let Some(fence_char) = opening_fence(trimmed) {
-            fence = Some(fence_char);
-            previous_nonblank = false;
-            offset += line.len();
-            continue;
-        }
-
-        if atx_heading_level(body) == Some(1) {
-            return Some(skip_blank_lines(markdown, offset + line.len()));
-        }
-
-        if previous_nonblank && is_setext_h1_underline(trimmed) {
-            return Some(skip_blank_lines(markdown, offset + line.len()));
-        }
-
-        previous_nonblank = !trimmed.is_empty();
-        offset += line.len();
     }
 
     None
@@ -215,39 +215,53 @@ fn line_body(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r'])
 }
 
-fn opening_fence(trimmed: &str) -> Option<char> {
-    if trimmed.starts_with("```") {
+fn strip_optional_indent(line: &str) -> Option<&str> {
+    let mut index = 0;
+    let bytes = line.as_bytes();
+
+    while index < bytes.len() && bytes[index] == b' ' {
+        index += 1;
+        if index > 3 {
+            return None;
+        }
+    }
+
+    if bytes.get(index) == Some(&b'\t') {
+        return None;
+    }
+
+    Some(&line[index..])
+}
+
+fn opening_fence(line: &str) -> Option<char> {
+    let candidate = strip_optional_indent(line)?;
+    if candidate.starts_with("```") {
         Some('`')
-    } else if trimmed.starts_with("~~~") {
+    } else if candidate.starts_with("~~~") {
         Some('~')
     } else {
         None
     }
 }
 
-fn is_fence_delimiter(trimmed: &str, fence_char: char) -> bool {
-    let mut chars = trimmed.chars();
+fn is_fence_delimiter(line: &str, fence_char: char) -> bool {
+    let Some(candidate) = strip_optional_indent(line) else {
+        return false;
+    };
+    let mut chars = candidate.chars();
     let prefix_len = chars.by_ref().take_while(|ch| *ch == fence_char).count();
     prefix_len >= 3
 }
 
-fn atx_heading_level(line: &str) -> Option<usize> {
-    let trimmed = line.trim_start();
-    let level = trimmed.chars().take_while(|ch| *ch == '#').count();
-    if !(1..=6).contains(&level) {
-        return None;
-    }
-
-    let remainder = &trimmed[level..];
-    if remainder.is_empty() || remainder.starts_with(char::is_whitespace) {
-        Some(level)
-    } else {
-        None
-    }
+fn ends_with_blank_line(text: &str, newline: &str) -> bool {
+    let Some(without_last_newline) = text.strip_suffix(newline) else {
+        return false;
+    };
+    without_last_newline.ends_with(newline)
 }
 
-fn is_setext_h1_underline(line: &str) -> bool {
-    !line.is_empty() && line.chars().all(|ch| ch == '=')
+fn starts_with_newline(text: &str) -> bool {
+    text.starts_with("\r\n") || text.starts_with('\n')
 }
 
 #[cfg(test)]
@@ -358,5 +372,71 @@ title: Demo
         let error = update_markdown_toc(input).unwrap_err();
 
         assert_eq!(error, UpdateError::UnbalancedTocMarkers);
+    }
+
+    #[test]
+    fn inserts_block_without_touching_fenced_marker_examples() {
+        let input = "\
+# Title
+
+```md
+<!-- toc:start -->
+## Table of Contents
+
+- [Old](#old)
+<!-- toc:end -->
+```
+
+## Usage
+";
+
+        let update = update_markdown_toc(input).unwrap();
+
+        assert_eq!(
+            update.content,
+            "\
+# Title
+
+<!-- toc:start -->
+## Table of Contents
+
+- [Usage](#usage)
+<!-- toc:end -->
+
+```md
+<!-- toc:start -->
+## Table of Contents
+
+- [Old](#old)
+<!-- toc:end -->
+```
+
+## Usage
+"
+        );
+    }
+
+    #[test]
+    fn preserves_crlf_line_endings() {
+        let input = "# Title\r\n\r\n## Usage\r\n";
+
+        let update = update_markdown_toc(input).unwrap();
+
+        assert_eq!(
+            update.content,
+            "# Title\r\n\r\n<!-- toc:start -->\r\n## Table of Contents\r\n\r\n- [Usage](#usage)\r\n<!-- toc:end -->\r\n\r\n## Usage\r\n"
+        );
+    }
+
+    #[test]
+    fn ignores_indented_code_when_placing_toc() {
+        let input = "    # Title\n\n## Usage\n";
+
+        let update = update_markdown_toc(input).unwrap();
+
+        assert_eq!(
+            update.content,
+            "<!-- toc:start -->\n## Table of Contents\n\n- [Usage](#usage)\n<!-- toc:end -->\n\n    # Title\n\n## Usage\n"
+        );
     }
 }

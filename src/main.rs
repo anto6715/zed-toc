@@ -15,16 +15,29 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let mut args = env::args_os().skip(1);
-    let Some(path) = args.next() else {
+    let mut check = false;
+    let mut path = None;
+
+    for arg in env::args_os().skip(1) {
+        if arg == "--check" {
+            if check {
+                return Err(usage());
+            }
+            check = true;
+            continue;
+        }
+
+        if path.is_some() {
+            return Err(usage());
+        }
+
+        path = Some(PathBuf::from(arg));
+    }
+
+    let Some(path) = path else {
         return Err(usage());
     };
 
-    if args.next().is_some() {
-        return Err(usage());
-    }
-
-    let path = PathBuf::from(path);
     if !is_markdown_path(&path) {
         return Err(format!(
             "expected a Markdown file path, got {}",
@@ -38,6 +51,10 @@ fn run() -> Result<(), String> {
         .map_err(|error| format!("failed to update {}: {error}", path.display()))?;
 
     if update.changed {
+        if check {
+            return Err(format!("TOC is out of date in {}", path.display()));
+        }
+
         fs::write(&path, update.content)
             .map_err(|error| format!("failed to write {}: {error}", path.display()))?;
         println!("updated TOC in {}", path.display());
@@ -49,5 +66,5 @@ fn run() -> Result<(), String> {
 }
 
 fn usage() -> String {
-    "usage: zed-toc <path-to-markdown-file>".to_string()
+    "usage: zed-toc [--check] <path-to-markdown-file>".to_string()
 }

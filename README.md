@@ -7,7 +7,6 @@ It is designed to work well with Zed: install the binary once, add a global Zed 
 ## Features
 
 - updates Markdown files in place
-- manages a deterministic TOC block using `<!-- toc:start -->` and `<!-- toc:end -->`
 - ignores the first document H1
 - includes H2-H6 headings
 - skips fenced code blocks
@@ -91,15 +90,32 @@ You can also run the tool directly:
 zed-toc README.md
 ```
 
+To verify a file without modifying it:
+
+```bash
+zed-toc --check README.md
+```
+
+`--check` exits with a non-zero status if the managed TOC would change.
+
 Example managed block:
 
 ```md
 <!-- toc:start -->
 ## Table of Contents
 
-- [Install](#install)
-  - [Linux](#linux)
-- [Usage](#usage)
+- [Features](#features)
+- [Installation](#installation)
+- [Use in Zed](#use-in-zed)
+  - [1. Install the binary](#1-install-the-binary)
+  - [2. Add a global Zed task](#2-add-a-global-zed-task)
+  - [3. Add a shortcut](#3-add-a-shortcut)
+  - [4. Use it](#4-use-it)
+- [CLI usage](#cli-usage)
+- [Development setup](#development-setup)
+- [How it works](#how-it-works)
+- [Development](#development)
+- [License](#license)
 <!-- toc:end -->
 ```
 

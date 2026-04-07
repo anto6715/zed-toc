@@ -1,4 +1,5 @@
 use crate::anchor::{slugify, unique_slug};
+use crate::rewrite::managed_block_range;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use std::collections::HashMap;
 
@@ -70,15 +71,20 @@ pub fn extract_headings(markdown: &str) -> Vec<Heading> {
 }
 
 pub fn render_toc_block(headings: &[Heading]) -> String {
+    render_toc_block_with_newline(headings, "\n")
+}
+
+pub(crate) fn render_toc_block_with_newline(headings: &[Heading], newline: &str) -> String {
     let mut block = String::new();
     block.push_str(TOC_START_MARKER);
-    block.push('\n');
-    block.push_str("## Table of Contents\n");
+    block.push_str(newline);
+    block.push_str("## Table of Contents");
+    block.push_str(newline);
 
     if headings.is_empty() {
-        block.push('\n');
+        block.push_str(newline);
     } else {
-        block.push('\n');
+        block.push_str(newline);
         for heading in headings {
             let indent = "  ".repeat(heading.level.saturating_sub(2) as usize);
             let text = escape_link_text(&heading.text);
@@ -87,7 +93,8 @@ pub fn render_toc_block(headings: &[Heading]) -> String {
             block.push_str(&text);
             block.push_str("](#");
             block.push_str(&heading.anchor);
-            block.push_str(")\n");
+            block.push(')');
+            block.push_str(newline);
         }
     }
 
@@ -124,13 +131,9 @@ fn heading_level_number(level: HeadingLevel) -> u32 {
 }
 
 fn strip_managed_toc_block(markdown: &str) -> String {
-    let Some(start) = markdown.find(TOC_START_MARKER) else {
+    let Ok(Some((start, end))) = managed_block_range(markdown) else {
         return markdown.to_string();
     };
-    let Some(end) = markdown[start..].find(TOC_END_MARKER) else {
-        return markdown.to_string();
-    };
-    let end = start + end + TOC_END_MARKER.len();
 
     let mut stripped = String::with_capacity(markdown.len());
     stripped.push_str(&markdown[..start]);
