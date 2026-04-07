@@ -1,0 +1,12 @@
+[
+  {
+    "label": "Update Markdown TOC",
+    "command": "zed-toc \"$ZED_FILE\"",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "use_new_terminal": false,
+    "allow_concurrent_runs": true,
+    "reveal": "no_focus",
+    "hide": "on_success",
+    "save": "current"
+  }
+]

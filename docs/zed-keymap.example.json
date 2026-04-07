@@ -1,0 +1,6 @@
+{
+  "context": "Workspace",
+  "bindings": {
+    "alt-shift-t": ["task::Spawn", { "task_name": "Update Markdown TOC" }]
+  }
+}

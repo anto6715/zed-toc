@@ -1,0 +1,12 @@
+[package]
+name = "zed-toc"
+version = "0.1.0"
+edition = "2024"
+description = "Generate and update Markdown table-of-contents blocks from Zed"
+license = "MIT"
+readme = "README.md"
+keywords = ["zed", "markdown", "toc", "readme"]
+categories = ["command-line-utilities", "text-processing"]
+
+[dependencies]
+pulldown-cmark = "0.13"
