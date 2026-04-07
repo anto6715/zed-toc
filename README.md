@@ -115,6 +115,7 @@ Example managed block:
 - [Development setup](#development-setup)
 - [How it works](#how-it-works)
 - [Development](#development)
+- [Changelog](#changelog)
 - [License](#license)
 <!-- toc:end -->
 ```
@@ -153,6 +154,46 @@ Run the checks locally:
 cargo fmt --check
 cargo test
 ```
+
+## Changelog
+
+This repo uses Towncrier for release notes. The configuration lives in `Cargo.toml`, the template lives in `changes.d/changelog_template.jinja`, and generated output is written to `CHANGES.md`.
+
+Because the config is in `Cargo.toml`, always pass `--config Cargo.toml` when running Towncrier.
+
+### Add a fragment
+
+Create a fragment in `changes.d/` using one of the configured types:
+
+- `changes.d/123.feat.md` for user-visible enhancements
+- `changes.d/123.bugfix.md` for fixes
+- `changes.d/123.break.md` for breaking changes
+
+If there is no issue or PR number yet, use a descriptive orphan name such as `changes.d/+check.feat.md`.
+
+Example:
+
+```md
+Add a `--check` mode so CI can verify whether a TOC is current without rewriting the file.
+```
+
+### Preview the next release notes
+
+Render a draft without modifying `CHANGES.md`:
+
+```bash
+towncrier build --draft --config Cargo.toml --version 0.2.0 --date 2026-04-07
+```
+
+### Generate the final changelog entry
+
+Write the release notes into `CHANGES.md`:
+
+```bash
+towncrier build --config Cargo.toml --version 0.2.0 --date 2026-04-07
+```
+
+Towncrier removes used fragments after a normal build. Use `--keep` if you want to inspect the generated output before deleting the fragment files.
 
 ## License
 

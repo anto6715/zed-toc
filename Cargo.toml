@@ -10,3 +10,30 @@ categories = ["command-line-utilities", "text-processing"]
 
 [dependencies]
 pulldown-cmark = "0.13"
+
+# TOWNCRIER ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+[tool.towncrier]
+directory = "changes.d"
+name = "Zed TOC"
+package = "zed-toc"
+filename = "CHANGES.md"
+start_string = "<!-- towncrier release notes start -->\n"
+title_format = "## __[{version}](https://github.com/anto6715/zed-toc/tree/{version}) - {project_date}__"
+issue_format = "[#{issue}](https://github.com/anto6715/zed-toc/pull/{issue})"
+underlines = ["", "", ""]
+template = "changes.d/changelog_template.jinja"
+changelog_format = "markdown"
+
+# These changelog sections will be shown in the defined order:
+[[tool.towncrier.type]]
+directory = "break" # NB this is just the filename not directory e.g. 123.break.md
+name = "⚠ Breaking Changes"
+showcontent = true
+[[tool.towncrier.type]]
+directory = "feat"
+name = "🚀 Enhancements"
+showcontent = true
+[[tool.towncrier.type]]
+directory = "bugfix"
+name = "🔧 Fixes"
+showcontent = true
